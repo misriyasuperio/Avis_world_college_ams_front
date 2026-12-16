@@ -26,7 +26,6 @@ export interface CoursesTabProps {
 export const CoursesTab: React.FC<CoursesTabProps> = ({ className, levelFilter }) => {
   const { data: courseList, saveList: saveCourses, loading, error, reload } = useApiCollection(courses);
 
-
   // Filters State
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All Categories");
@@ -43,7 +42,6 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ className, levelFilter }
   // Available categories derived dynamically from both category dataset and courses list
   const availableCategories = useMemo(() => {
     const categoriesSet = new Set<string>();
-
 
     courseList.forEach((c) => {
       if (c.category) categoriesSet.add(c.category);
@@ -108,12 +106,12 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ className, levelFilter }
     if (editingCourse) {
       // Edit mode
       const updatedList = courseList.map((c) => (c.id === savedCourse.id ? savedCourse : c));
-      if (!await saveCourses(updatedList)) return false;
+      if (!(await saveCourses(updatedList))) return false;
       toast.success(`Course "${savedCourse.code}" updated successfully.`);
     } else {
       // Add mode
       const updatedList = [savedCourse, ...courseList];
-      if (!await saveCourses(updatedList)) return false;
+      if (!(await saveCourses(updatedList))) return false;
       toast.success(`Course "${savedCourse.code} - ${savedCourse.title}" created successfully.`);
     }
   };
@@ -123,7 +121,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ className, levelFilter }
     if (!courseToDelete) return;
     const target = courseToDelete;
     const updatedList = courseList.filter((c) => c.id !== target.id);
-    if (!await saveCourses(updatedList)) return false;
+    if (!(await saveCourses(updatedList))) return false;
     toast.success(`Course "${target.code}" was successfully removed.`);
     setCourseToDelete(null);
   };
@@ -178,13 +176,6 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ className, levelFilter }
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
               <span className="inline-flex items-center rounded-full border border-brand-border bg-brand-bg px-2 py-0.5 font-semibold text-text-secondary">
                 {course.courseType || course.level}
-              </span>
-              <span className="text-text-muted">•</span>
-              <span
-                className="max-w-[200px] truncate text-text-muted"
-                title={course.category}
-              >
-                {course.category}
               </span>
             </div>
           </div>
@@ -266,7 +257,16 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ className, levelFilter }
     [currentPage, pageSize],
   );
 
-  if (loading || error) return <AsyncStateView isLoading={loading} error={error} onRetry={() => void reload()}>{null}</AsyncStateView>;
+  if (loading || error)
+    return (
+      <AsyncStateView
+        isLoading={loading}
+        error={error}
+        onRetry={() => void reload()}
+      >
+        {null}
+      </AsyncStateView>
+    );
 
   return (
     <div className={cn("space-y-4", className)}>
