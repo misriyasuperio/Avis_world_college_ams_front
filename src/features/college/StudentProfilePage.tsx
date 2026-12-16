@@ -1062,7 +1062,7 @@ export const StudentProfilePage: React.FC = () => {
             animate="animate"
             exit="exit"
           >
-            <StudentContractsTab student={currentStudent} onReloadStudent={() => void reload()} />
+            <StudentContractsTab student={currentStudent} onReloadStudent={() => void reload()} onStudentRefreshed={fresh => setCurrentStudent(previous => ({...previous,...fresh}))} />
           </motion.div>
         )}
       </AnimatePresence>
