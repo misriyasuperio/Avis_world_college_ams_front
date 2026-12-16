@@ -29,6 +29,7 @@ export interface StudentOfficialDocumentItem {
 
 export interface StudentContractsTabProps {
   student: CollegeStudent;
+  onReloadStudent?: () => void;
 }
 
 const DEFAULT_DOCUMENTS: StudentOfficialDocumentItem[] = [
@@ -67,7 +68,7 @@ const DEFAULT_DOCUMENTS: StudentOfficialDocumentItem[] = [
   },
 ];
 
-export const StudentContractsTab: React.FC<StudentContractsTabProps> = ({ student }) => {
+export const StudentContractsTab: React.FC<StudentContractsTabProps> = ({ student, onReloadStudent }) => {
   const documentTypes: Record<string, string> = { contract: "contract", cloo: "conditionalLetterOfOffer", loo: "letterOfOffer", advisory: "advisoryNote" };
   const { data, loading, error, reload } = useApiQuery(() => apiClient.get<Row>(`/api/admin/generate-contracts/${student.id}`), [student.id]);
   const documents: StudentOfficialDocumentItem[] = DEFAULT_DOCUMENTS.map(doc => ({ ...doc,
@@ -86,7 +87,9 @@ export const StudentContractsTab: React.FC<StudentContractsTabProps> = ({ studen
     setIsGeneratingId(doc.id);
     try {
       await apiClient.post("/api/admin/document-data/generate-document", { studentId: student.id, documentType: documentTypes[doc.type], action: "generate" });
-      await reload(); toast.success(doc.name + " generated.");
+      await reload();
+      onReloadStudent?.();
+      toast.success(doc.name + " generated.");
     } catch (error) { toast.error("Unable to generate document", { description: apiMessage(error) }); }
     finally { setIsGeneratingId(null); }
   };
@@ -99,7 +102,7 @@ export const StudentContractsTab: React.FC<StudentContractsTabProps> = ({ studen
     } catch (error) { toast.error("Unable to update document", { description: apiMessage(error) }); return false; }
   };
   const handleAddDocument = async (intakeId: string) => {
-    try { await apiClient.post(`/api/admin/generate-contracts/${student.id}`, { intakeId }); await reload(); toast.success("Student contract added."); }
+    try { await apiClient.post(`/api/admin/generate-contracts/${student.id}`, { intakeId }); await reload(); onReloadStudent?.(); toast.success("Student contract added."); }
     catch (error) { toast.error("Unable to add contract", { description: apiMessage(error) }); return false; }
   };
   if (loading || error) return <AsyncStateView isLoading={loading} error={error} onRetry={() => void reload()}>{null}</AsyncStateView>;
