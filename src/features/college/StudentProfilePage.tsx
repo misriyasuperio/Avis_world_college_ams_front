@@ -414,7 +414,7 @@ export const StudentProfilePage: React.FC = () => {
             animate="animate"
             exit="exit"
           >
-            <StudentContractsTab student={currentStudent} />
+            <StudentContractsTab student={currentStudent} onReloadStudent={() => void reload()} />
           </motion.div>
         )}
       </AnimatePresence>
