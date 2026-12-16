@@ -17,9 +17,9 @@ export function mapTransaction(r: Row): PaymentHistoryItem {
     repCommission: Number(r.splittedCommissionRep || 0), agentCommission: Number(r.splittedCommissionAgent || 0),
     feeCategory: r.feeType === "application" ? "Application Fee" : r.feeType === "other" ? "Other Payment" : "Course Fee", itemName: r.paymentName || "" };
 }
-export function mapPayment(r: Row, history: Row[] = []): PaymentRecord {
-  return { agentId: idOf(r.agentId), repId: idOf(r.repId), adminCommission: Number(r.adminCommission || 0), id: idOf(r), no: r.transactionId || "", date: r.date || "", collegeName: r.collegeName || "",
-    student: { id: idOf(r.studentId), name: r.studentName || "", studentCode: r.studentCode || "", email: r.email || "",
+export function mapPayment(r: Row, history: Row[] = [], rowNo?: number): PaymentRecord {
+  return { agentId: idOf(r.agentId), repId: idOf(r.repId), adminCommission: Number(r.adminCommission || 0), id: idOf(r), no: rowNo !== undefined ? String(rowNo) : r.transactionId || "", date: r.date || "", collegeName: r.collegeName || "",
+    student: { id: idOf(r.studentId), name: r.studentName || "", studentCode: r.studentCode || r.studentcontractid || r.studentId?.studentcontractid || "", email: r.email || "",
       course: r.courseName || "", courseCode: r.courseCode || "", finNumber: r.finNumber || "", nationality: r.country || "" },
     totalFee: Number(r.totalFees || 0), amountToCollege: Number(r.college || 0), repCommission: Number(r.repCommission || 0), agentCommission: Number(r.agentCommission || 0),
     currency: r.currency || "", status: r.status === "paid" ? "Paid" : "Pending", cardStatus: r.status === "paid" ? "Settled" : "Pending",
@@ -36,7 +36,7 @@ export async function getPayments(): Promise<PaymentRecord[]> {
     const response = await api.get<Row>("/api/admin/payments/get-all-payments", { params: { page, limit: 100 } });
     result.push(...rowsOf(response)); pages = response.pagination?.totalPages || 1; page++;
   } while (page <= pages);
-  return result.map(r => mapPayment(r, history));
+  return result.map((r, index) => mapPayment(r, history, index + 1));
 }
 export interface PaymentPageQuery {
   page: number; limit: number; search?: string; status?: string; courseName?: string;
@@ -44,7 +44,10 @@ export interface PaymentPageQuery {
 }
 export async function getPaymentPage(query: PaymentPageQuery, signal?: AbortSignal, cacheTimeMs = 10000) {
   const response = await api.get<Row>("/api/admin/payments/get-all-payments", { params: { ...query }, signal, deduplicate: true, cacheTimeMs });
-  return { records: rowsOf(response).map(r => mapPayment(r)), total: Number(response.pagination?.totalRecords || 0) };
+  return {
+    records: rowsOf(response).map((r, index) => mapPayment(r, [], (query.page - 1) * query.limit + index + 1)),
+    total: Number(response.pagination?.totalRecords || 0),
+  };
 }
 export async function getPaymentCourses(signal?: AbortSignal): Promise<string[]> {
   return api.get<string[]>("/api/admin/payments/table-options", {signal, deduplicate: true});

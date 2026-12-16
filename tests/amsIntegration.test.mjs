@@ -99,7 +99,7 @@ test("student registry requests one page with server filters instead of all type
     assert.equal(parsed.searchParams.get("page"), "3");
     assert.equal(parsed.searchParams.get("studentType"), "Local");
     assert.equal(parsed.searchParams.get("search"), "Ada");
-    return json({ data: [{ _id: id, name: "Ada", studentType: "Domestic", studentId: "REAL-001", studentImage: "https://files.test/student.png", intakeDate: "2026-11-01", course: { course: "Diploma", code: "D1" } }], pagination: { totalStudents: 205 } });
+    return json({ data: [{ _id: id, name: "Ada", studentType: "Domestic", studentcontractid: "REAL-001", studentId:"STALE-OLD", studentImage: "https://files.test/student.png", intakeDate: "2026-11-01", course: { course: "Diploma", code: "D1" } }], pagination: { totalStudents: 205 } });
   };
   const result = await getStudentRegistryPage({ page: 3, limit: 8, studentType: "Local", search: "Ada" });
   assert.equal(calls.length, 1);
@@ -531,4 +531,13 @@ test("course requirements retain legacy rows and allow clearing all criteria", a
  assert.deepEqual(courseRequirements("", legacy), legacy); assert.deepEqual(courseRequirements(""), []);
  assert.equal(courseRequirements("Age 21", legacy).length, 2);
  assert.equal(courseRequirements(" Age 21 \r\n\r\n English test ")[1].description, "English test");
+});
+
+test("document previews refresh the student ID after an SMS edit instead of reusing a cached profile", async () => {
+  const {getStudentForDocumentPreview}=await load('export {getStudentForDocumentPreview} from "./src/services/ams";');
+  let current='FIRST',calls=0;
+  globalThis.fetch=async url=>{calls++;assert.equal(new URL(url).pathname,`/api/admin/student/${id}`);return json({student:{_id:id,name:'Actual Student',studentcontractid:current}});};
+  const first=await getStudentForDocumentPreview(id);assert.equal(first.studentId,'FIRST');
+  current='EDITED';const next=await getStudentForDocumentPreview(id);assert.equal(next.studentId,'EDITED');assert.equal(calls,2);
+  await assert.rejects(()=>getStudentForDocumentPreview('invalid'),/Valid student ID/);assert.equal(calls,2);
 });

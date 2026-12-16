@@ -71,7 +71,7 @@ export const mapCourse = (r: Row): CollegeCourse => keep("courses", r, {
   feeBreakdownSchemes: (r.feesTypes || []).map((f: Row) => ({ ...f, id: idOf(f), assessmentFee: f.assessmentFee || 0, gstRate: f.gst && f.totalFee > f.gst ? f.gst / (f.totalFee - f.gst) : 0 })),
 });
 export const mapStudent = (r: Row): CollegeStudent => keep("students", r, {
-  ...r, id: idOf(r), studentId: r.studentcontractid || r.studentID || r.studentId || r.studentCode || r.studentNo || "", name: r.name || "", avatar: assetUrl(r.image || r.studentImage || r.profilePic),
+  ...r, id: idOf(r), studentId: r.studentcontractid || "", name: r.name || "", avatar: assetUrl(r.image || r.studentImage || r.profilePic),
   email: r.email || "", phone: r.phone || r.mobile || "", course: textOf(r.course), courseCode: r.course?.code || r.course?.courseCode || "",
   passportOrNric: r.passportOrNric || r.passport || r.nric || "",
   admissionDate: r.admissionDate || r.intakeDate || "",
@@ -302,3 +302,11 @@ export const overseasRequests: Repository<CollegeOverseasRequest> = {
   },
   remove: async () => { throw new Error("Overseas application deletion is unavailable."); },
 };
+
+// Document previews must refresh identity after edits made in SMS.
+export async function getStudentForDocumentPreview(id:string):Promise<CollegeStudent>{
+  if(!/^[a-f\d]{24}$/i.test(id))throw new Error('Valid student ID is required.');
+  const response=await api.get<{student:Row}>(`/api/admin/student/${encodeURIComponent(id)}`,{deduplicate:false,cacheTimeMs:0});
+  if(!response.student)throw new Error('Unable to load current student details.');
+  return mapStudent(response.student);
+}
