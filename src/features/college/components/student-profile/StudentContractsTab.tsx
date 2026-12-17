@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import { Eye, FileText, Check, Plus, ShieldCheck } from "lucide-react";
 import { motion } from "framer-motion";
 import { toast } from "@/components/common/ToastMessage";
@@ -6,7 +6,7 @@ import { DeleteModal } from "@/components/ui/DeleteModal";
 import { Button } from "@/components/ui/Button";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/Table";
 import { apiClient } from "@/services/api/apiClient";
-import { apiMessage, type Row } from "@/services/ams";
+import { apiMessage, getStudentForDocumentPreview, type Row } from "@/services/ams";
 import { useApiQuery } from "@/hooks/useApiQuery";
 import { AsyncStateView } from "@/components/common/AsyncStateView";
 import { CollegeStudent } from "../../types";
@@ -30,6 +30,7 @@ export interface StudentOfficialDocumentItem {
 export interface StudentContractsTabProps {
   student: CollegeStudent;
   onReloadStudent?: () => void;
+  onStudentRefreshed?: (student:CollegeStudent) => void;
 }
 
 const DEFAULT_DOCUMENTS: StudentOfficialDocumentItem[] = [
@@ -68,14 +69,38 @@ const DEFAULT_DOCUMENTS: StudentOfficialDocumentItem[] = [
   },
 ];
 
-export const StudentContractsTab: React.FC<StudentContractsTabProps> = ({ student, onReloadStudent }) => {
-  const documentTypes: Record<string, string> = { contract: "contract", cloo: "conditionalLetterOfOffer", loo: "letterOfOffer", advisory: "advisoryNote" };
+export const StudentContractsTab: React.FC<StudentContractsTabProps> = ({ student, onReloadStudent, onStudentRefreshed }) => {
+  const documentTypes: Record<string, string> = {
+    contract: "contract",
+    cloo: "conditionalLetterOfOffer",
+    loo: "letterOfOffer",
+    advisory: "advisoryNote",
+  };
   const { data, loading, error, reload } = useApiQuery(() => apiClient.get<Row>(`/api/admin/generate-contracts/${student.id}`), [student.id]);
-  const documents: StudentOfficialDocumentItem[] = DEFAULT_DOCUMENTS.map(doc => ({ ...doc,
+  const documents: StudentOfficialDocumentItem[] = DEFAULT_DOCUMENTS.map((doc) => ({
+    ...doc,
     hasCheckmark: Boolean(data?.data?.studentDocuments?.[documentTypes[doc.type]]),
-    status: data?.data?.studentDocuments?.[documentTypes[doc.type]] ? "generated" : "not_generated" }));
-  for (const c of data?.data?.newContract || []) documents.push({ id: c._id, name: "Student Contract (" + (c.intakeId?.name || "") + ")", code: "PEI-CONTRACT", hasCheckmark: true,
-    status: "generated", generatedDate: c.timestamp || "", type: "custom", intakeId: c.intakeId?._id || c.intakeId, intakePeriod: c.intakeId?.name || "" });
+    status: data?.data?.studentDocuments?.[documentTypes[doc.type]] ? "generated" : "not_generated",
+  }));
+  for (const c of data?.data?.newContract || [])
+    documents.push({
+      id: c._id,
+      name: "Student Contract (" + (c.intakeId?.name || "") + ")",
+      code: "PEI-CONTRACT",
+      hasCheckmark: true,
+      status: "generated",
+      generatedDate: c.timestamp || "",
+      type: "custom",
+      intakeId: c.intakeId?._id || c.intakeId,
+      intakePeriod: c.intakeId?.name || "",
+    });
+
+  const [previewStudent, setPreviewStudent] = useState<CollegeStudent | null>(null);
+  const [isViewing, setIsViewing] = useState(false);
+  const previewBusy = useRef(false),
+    activeStudentId = useRef(student.id);
+  activeStudentId.current = student.id;
+  const displayStudent = previewStudent?.id === student.id ? previewStudent : student;
 
   // Modal States
   const [selectedPreviewDoc, setSelectedPreviewDoc] = useState<StudentOfficialDocumentItem | null>(null);
@@ -83,29 +108,80 @@ export const StudentContractsTab: React.FC<StudentContractsTabProps> = ({ studen
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isGeneratingId, setIsGeneratingId] = useState<string | null>(null);
 
+  const handleView = async (doc: StudentOfficialDocumentItem) => {
+    if (previewBusy.current) return;
+    previewBusy.current = true;
+    setIsViewing(true);
+    const requestedId = student.id;
+    try {
+      const current = await getStudentForDocumentPreview(requestedId);
+      if (activeStudentId.current !== requestedId) return;
+      setPreviewStudent(current);
+      setSelectedPreviewDoc(doc);
+      onStudentRefreshed?.(current);
+    } catch (error) {
+      toast.error("Unable to load document", { description: apiMessage(error) });
+    } finally {
+      previewBusy.current = false;
+      setIsViewing(false);
+    }
+  };
   const handleGenerate = async (doc: StudentOfficialDocumentItem) => {
     setIsGeneratingId(doc.id);
     try {
-      await apiClient.post("/api/admin/document-data/generate-document", { studentId: student.id, documentType: documentTypes[doc.type], action: "generate" });
+      await apiClient.post("/api/admin/document-data/generate-document", {
+        studentId: student.id,
+        documentType: documentTypes[doc.type],
+        action: "generate",
+      });
       await reload();
       onReloadStudent?.();
       toast.success(doc.name + " generated.");
-    } catch (error) { toast.error("Unable to generate document", { description: apiMessage(error) }); }
-    finally { setIsGeneratingId(null); }
+    } catch (error) {
+      toast.error("Unable to generate document", { description: apiMessage(error) });
+    } finally {
+      setIsGeneratingId(null);
+    }
   };
   const handleConfirmDelete = async () => {
     if (!docToDelete) return;
     try {
       if (docToDelete.type === "custom") await apiClient.put(`/api/admin/generate-contracts/${student.id}/${docToDelete.intakeId}`);
-      else await apiClient.post("/api/admin/document-data/generate-document", { studentId: student.id, documentType: documentTypes[docToDelete.type], action: "ungenerate" });
-      await reload(); setDocToDelete(null); toast.success("Document updated.");
-    } catch (error) { toast.error("Unable to update document", { description: apiMessage(error) }); return false; }
+      else
+        await apiClient.post("/api/admin/document-data/generate-document", {
+          studentId: student.id,
+          documentType: documentTypes[docToDelete.type],
+          action: "ungenerate",
+        });
+      await reload();
+      setDocToDelete(null);
+      toast.success("Document updated.");
+    } catch (error) {
+      toast.error("Unable to update document", { description: apiMessage(error) });
+      return false;
+    }
   };
   const handleAddDocument = async (intakeId: string) => {
-    try { await apiClient.post(`/api/admin/generate-contracts/${student.id}`, { intakeId }); await reload(); onReloadStudent?.(); toast.success("Student contract added."); }
-    catch (error) { toast.error("Unable to add contract", { description: apiMessage(error) }); return false; }
+    try {
+      await apiClient.post(`/api/admin/generate-contracts/${student.id}`, { intakeId });
+      await reload();
+      onReloadStudent?.();
+      toast.success("Student contract added.");
+    } catch (error) {
+      toast.error("Unable to add contract", { description: apiMessage(error) });
+      return false;
+    }
   };
-  if (loading || error) return <AsyncStateView isLoading={loading} error={error} onRetry={() => void reload()}>{null}</AsyncStateView>;
+  if (loading || error)
+    return (
+      <AsyncStateView
+        isLoading={loading}
+        error={error}
+        onRetry={() => void reload()}
+      >
+        {null}
+      </AsyncStateView>
+    );
 
   return (
     <div className="space-y-4">
@@ -184,7 +260,8 @@ export const StudentContractsTab: React.FC<StudentContractsTabProps> = ({ studen
                               type="button"
                               variant="burgundy"
                               size="sm"
-                              onClick={() => setSelectedPreviewDoc(doc)}
+                              onClick={() => void handleView(doc)}
+                              disabled={isViewing}
                               className="shadow-xs h-8 gap-1.5 rounded-xl px-3.5 text-xs font-semibold"
                             >
                               <Eye className="h-3.5 w-3.5" />
@@ -247,7 +324,7 @@ export const StudentContractsTab: React.FC<StudentContractsTabProps> = ({ studen
           <span>Complies with Singapore Committee for Private Education (CPE) &amp; EduTrust Standard Student Contracts.</span>
         </div>
         <div className="font-mono text-[11px] text-text-muted">
-          Student ID: <span className="font-semibold text-text-primary">{student.studentId}</span>
+          Student ID: <span className="font-semibold text-text-primary">{displayStudent.studentId}</span>
         </div>
       </div>
 
@@ -256,7 +333,7 @@ export const StudentContractsTab: React.FC<StudentContractsTabProps> = ({ studen
         <StudentDocumentPreviewModal
           isOpen={!!selectedPreviewDoc}
           onClose={() => setSelectedPreviewDoc(null)}
-          student={student}
+          student={displayStudent}
           documentTitle={selectedPreviewDoc.name}
           documentType={selectedPreviewDoc.type}
           generatedDate={selectedPreviewDoc.generatedDate}
